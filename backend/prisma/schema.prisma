@@ -1,0 +1,307 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  active
+  inactive
+  suspended
+  pending
+}
+
+enum LanguageCode {
+  en
+  sw
+}
+
+enum CollectorType {
+  formal
+  informal
+}
+
+enum CollectorAvailability {
+  available
+  busy
+  offline
+  on_leave
+}
+
+enum WasteCategory {
+  organic
+  plastic
+  paper
+  glass
+  metal
+  e_waste
+  hazardous
+  textile
+  mixed
+  other
+}
+
+enum QuantityUnit {
+  kg
+  bags
+  bins
+  liters
+}
+
+enum RequestPriority {
+  low
+  normal
+  high
+  urgent
+}
+
+enum RequestStatus {
+  draft
+  submitted
+  classified
+  assigned
+  en_route
+  collected
+  in_transit
+  at_facility
+  recycled
+  disposed
+  closed
+  cancelled
+  rejected
+}
+
+enum AssignmentStatus {
+  pending
+  accepted
+  rejected
+  in_progress
+  completed
+  reassigned
+  cancelled
+}
+
+enum AssignmentMethod {
+  manual
+  auto_rule
+  ai_smart
+}
+
+enum LocationType {
+  home
+  pickup_point
+  dump_site
+  facility
+  zone_center
+  illegal_dump
+  other
+}
+
+enum NotificationChannel {
+  in_app
+  sms
+  email
+  push
+}
+
+enum NotificationStatus {
+  pending
+  sent
+  delivered
+  failed
+  read
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(50)
+  nameEn      String   @map("name_en") @db.VarChar(100)
+  nameSw      String?  @map("name_sw") @db.VarChar(100)
+  description String?
+  isSystem    Boolean  @default(true) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  users       User[]
+
+  @@map("roles")
+}
+
+model User {
+  id            String     @id @default(uuid()) @db.Uuid
+  roleId        String     @map("role_id") @db.Uuid
+  email         String?    @unique @db.VarChar(255)
+  phone         String     @unique @db.VarChar(30)
+  passwordHash  String     @map("password_hash") @db.VarChar(255)
+  fullName      String     @map("full_name") @db.VarChar(150)
+  preferredLang LanguageCode @default(en) @map("preferred_lang")
+  status        UserStatus @default(pending)
+  lastLoginAt   DateTime?  @map("last_login_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  updatedAt     DateTime   @updatedAt @map("updated_at")
+
+  role              Role           @relation(fields: [roleId], references: [id])
+  citizen           Citizen?
+  collector         Collector?
+  notifications     Notification[]
+  assignmentsMade   Assignment[]   @relation("AssignedBy")
+
+  @@index([roleId])
+  @@index([status])
+  @@map("users")
+}
+
+model Location {
+  id           String       @id @default(uuid()) @db.Uuid
+  label        String?      @db.VarChar(150)
+  locationType LocationType @default(other) @map("location_type")
+  addressLine  String?      @map("address_line") @db.VarChar(255)
+  ward         String?      @db.VarChar(100)
+  district     String?      @db.VarChar(100)
+  city         String?      @db.VarChar(100)
+  region       String?      @db.VarChar(100)
+  countryCode  String       @default("TZ") @map("country_code") @db.Char(2)
+  latitude     Decimal      @db.Decimal(10, 7)
+  longitude    Decimal      @db.Decimal(10, 7)
+  geohash      String?      @db.VarChar(16)
+  metadata     Json         @default("{}")
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+
+  citizenHomes      Citizen[]       @relation("CitizenHome")
+  collectorCurrent  Collector[]     @relation("CollectorCurrent")
+  wasteRequests     WasteRequest[]
+
+  @@index([locationType])
+  @@index([city])
+  @@map("locations")
+}
+
+model Citizen {
+  id                 String   @id @default(uuid()) @db.Uuid
+  userId             String   @unique @map("user_id") @db.Uuid
+  homeLocationId     String?  @map("home_location_id") @db.Uuid
+  householdSize      Int?     @map("household_size") @db.SmallInt
+  greenPointsBalance Int      @default(0) @map("green_points_balance")
+  totalRequests      Int      @default(0) @map("total_requests")
+  notes              String?
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  homeLocation  Location?      @relation("CitizenHome", fields: [homeLocationId], references: [id], onDelete: SetNull)
+  wasteRequests WasteRequest[]
+
+  @@map("citizens")
+}
+
+model Collector {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  userId             String                 @unique @map("user_id") @db.Uuid
+  collectorType      CollectorType          @default(formal) @map("collector_type")
+  employeeCode       String?                @unique @map("employee_code") @db.VarChar(50)
+  vehiclePlate       String?                @map("vehicle_plate") @db.VarChar(30)
+  vehicleCapacityKg  Decimal?               @map("vehicle_capacity_kg") @db.Decimal(10, 2)
+  currentLocationId  String?                @map("current_location_id") @db.Uuid
+  zoneCode           String?                @map("zone_code") @db.VarChar(50)
+  availability       CollectorAvailability  @default(offline)
+  ratingAvg          Decimal                @default(0) @map("rating_avg") @db.Decimal(3, 2)
+  completedJobs      Int                    @default(0) @map("completed_jobs")
+  isVerified         Boolean                @default(false) @map("is_verified")
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  currentLocation  Location?    @relation("CollectorCurrent", fields: [currentLocationId], references: [id], onDelete: SetNull)
+  assignments      Assignment[]
+
+  @@index([availability])
+  @@index([zoneCode])
+  @@map("collectors")
+}
+
+model WasteRequest {
+  id                  String          @id @default(uuid()) @db.Uuid
+  requestNumber       String          @unique @map("request_number") @db.VarChar(30)
+  citizenId           String          @map("citizen_id") @db.Uuid
+  pickupLocationId    String          @map("pickup_location_id") @db.Uuid
+  category            WasteCategory   @default(mixed)
+  aiSuggestedCategory WasteCategory?  @map("ai_suggested_category")
+  aiConfidence        Decimal?        @map("ai_confidence") @db.Decimal(5, 4)
+  quantityEstimate    Decimal?        @map("quantity_estimate") @db.Decimal(10, 2)
+  quantityUnit        QuantityUnit    @default(kg) @map("quantity_unit")
+  description         String?
+  imageUrl            String?         @map("image_url")
+  priority            RequestPriority @default(normal)
+  status              RequestStatus   @default(submitted)
+  preferredPickupAt   DateTime?       @map("preferred_pickup_at")
+  submittedAt         DateTime        @default(now()) @map("submitted_at")
+  collectedAt         DateTime?       @map("collected_at")
+  closedAt            DateTime?       @map("closed_at")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  citizen        Citizen      @relation(fields: [citizenId], references: [id])
+  pickupLocation Location     @relation(fields: [pickupLocationId], references: [id])
+  assignments    Assignment[]
+
+  @@index([citizenId])
+  @@index([status])
+  @@index([category])
+  @@map("waste_requests")
+}
+
+model Assignment {
+  id             String           @id @default(uuid()) @db.Uuid
+  wasteRequestId String           @map("waste_request_id") @db.Uuid
+  collectorId    String           @map("collector_id") @db.Uuid
+  assignedById   String?          @map("assigned_by") @db.Uuid
+  method         AssignmentMethod @default(manual)
+  status         AssignmentStatus @default(pending)
+  score          Decimal?         @db.Decimal(8, 4)
+  reason         String?
+  assignedAt     DateTime         @default(now()) @map("assigned_at")
+  acceptedAt     DateTime?        @map("accepted_at")
+  startedAt      DateTime?        @map("started_at")
+  completedAt    DateTime?        @map("completed_at")
+  proofImageUrl  String?          @map("proof_image_url")
+  beforeImageUrl String?          @map("before_image_url")
+  afterImageUrl  String?          @map("after_image_url")
+  notes          String?
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  wasteRequest WasteRequest @relation(fields: [wasteRequestId], references: [id], onDelete: Cascade)
+  collector    Collector    @relation(fields: [collectorId], references: [id])
+  assignedBy   User?        @relation("AssignedBy", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([collectorId])
+  @@index([status])
+  @@index([wasteRequestId])
+  @@map("assignments")
+}
+
+model Notification {
+  id            String              @id @default(uuid()) @db.Uuid
+  userId        String              @map("user_id") @db.Uuid
+  channel       NotificationChannel @default(in_app)
+  titleEn       String              @map("title_en") @db.VarChar(200)
+  titleSw       String?             @map("title_sw") @db.VarChar(200)
+  bodyEn        String              @map("body_en")
+  bodySw        String?             @map("body_sw")
+  status        NotificationStatus  @default(pending)
+  relatedType   String?             @map("related_type") @db.VarChar(50)
+  relatedId     String?             @map("related_id") @db.Uuid
+  sentAt        DateTime?           @map("sent_at")
+  readAt        DateTime?           @map("read_at")
+  failureReason String?             @map("failure_reason")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("notifications")
+}
